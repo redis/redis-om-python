@@ -53,6 +53,25 @@ om migrate run
 om migrate run --migrations-dir myapp/schema-migrations
 ```
 
+### Recording an existing schema
+
+When the database already contains the changes from a migration, use
+`om migrate stamp` to update migration history without running its `up()` method.
+
+```bash
+# Record only this migration
+om migrate stamp 20240101_000000_create_customers
+
+# Record all migrations through this ID, inclusive (the same ID order as migrate run)
+om migrate stamp --target 20240101_000000_create_customers
+
+# Record every migration in the schema migrations directory
+om migrate stamp --all
+```
+
+Previously applied migrations stay recorded. Use `om migrate status` to review
+the remaining pending migrations.
+
 ### How File-based Migration Works
 
 1. **Detection**: Auto-migrator detects index changes from your models
