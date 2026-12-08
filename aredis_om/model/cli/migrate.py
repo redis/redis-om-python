@@ -7,7 +7,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from ...settings import get_root_migrations_dir
-from ..migrations.schema import SchemaMigrator
+from ..migrations.schema import SchemaMigrationError, SchemaMigrator
 
 
 def run_async(coro):
@@ -82,6 +82,32 @@ def status(migrations_dir: Optional[str]):
         click.echo("\nApplied migrations:")
         for migration_id in status_info["applied_migrations"]:
             click.echo(f"- {migration_id}")
+
+
+@migrate.command()
+@click.argument("migration_id", required=False)
+@click.option("--all", "all_migrations", is_flag=True, help="Stamp all migrations.")
+@click.option("--target", help="Stamp all migrations up to and including this ID.")
+@click.option("--migrations-dir", help="Directory containing schema migration files")
+@handle_redis_errors
+def stamp(
+    migration_id: Optional[str],
+    all_migrations: bool,
+    target: Optional[str],
+    migrations_dir: Optional[str],
+) -> None:
+    """Mark schema migrations as applied without executing them."""
+    if sum((migration_id is not None, all_migrations, target is not None)) != 1:
+        raise click.UsageError(
+            "Specify exactly one of MIGRATION_ID, --target or --all."
+        )
+
+    migrator = SchemaMigrator(migrations_dir=migrations_dir)
+    try:
+        count = run_async(migrator.stamp(migration_id, target=target))
+    except SchemaMigrationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Stamped {count} schema migration(s).")
 
 
 @migrate.command()

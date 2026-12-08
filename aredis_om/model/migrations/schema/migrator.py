@@ -74,10 +74,37 @@ class SchemaMigrator:
         return {m.decode("utf-8") if isinstance(m, bytes) else m for m in applied or []}
 
     async def mark_applied(self, migration_id: str) -> None:
-        await self.redis.sadd(self.APPLIED_MIGRATIONS_KEY, migration_id)  # type: ignore[misc]
+        await self._record_applied(migration_id)
+
+    async def _record_applied(self, *migration_ids: str) -> int:
+        return await self.redis.sadd(self.APPLIED_MIGRATIONS_KEY, *migration_ids)  # type: ignore[misc]
 
     async def mark_unapplied(self, migration_id: str) -> None:
         await self.redis.srem(self.APPLIED_MIGRATIONS_KEY, migration_id)  # type: ignore[misc]
+
+    async def stamp(
+        self, migration_id: Optional[str] = None, *, target: Optional[str] = None
+    ) -> int:
+        """Record one migration, all through target (inclusive), or all if neither
+        is given. Return the number newly recorded without running migrations.
+        """
+        if migration_id is not None and target is not None:
+            raise SchemaMigrationError(
+                "Specify either migration_id or target, not both"
+            )
+
+        discovered = await self.discover_migrations()
+        selected_id = migration_id if migration_id is not None else target
+        if selected_id is not None and selected_id not in discovered:
+            raise SchemaMigrationError(f"Migration {selected_id} not found")
+
+        if migration_id is not None:
+            return await self._record_applied(migration_id)
+
+        ids = [mid for mid in discovered if target is None or mid <= target]
+        if not ids:
+            return 0
+        return await self._record_applied(*ids)
 
     async def status(self) -> Dict:
         # Count files on disk for total/pending status to avoid import edge cases
