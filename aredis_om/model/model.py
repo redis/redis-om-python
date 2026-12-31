@@ -68,7 +68,12 @@ from .. import redis
 from ..checks import has_redis_json, has_redisearch
 from ..connections import get_redis_connection
 from ..search_reply import search_document_keys, search_documents, search_total
-from ..util import ASYNC_MODE, has_numeric_inner_type, is_numeric_type
+from ..util import (
+    ASYNC_MODE,
+    has_numeric_inner_type,
+    is_numeric_type,
+    key_prefix_pattern,
+)
 from .encoders import jsonable_encoder
 from .render_tree import render_tree
 from .token_escaper import TokenEscaper
@@ -715,6 +720,17 @@ def remove_prefix(value: str, prefix: str) -> str:
     if value.startswith(prefix):
         value = value[len(prefix) :]  # noqa: E203
     return value
+
+
+def _strip_key_separator(prefix: str, separator: str) -> str:
+    # str.strip treats a multi-character separator as a set of characters.
+    if len(separator) == 1:
+        return prefix.strip(separator)
+    while prefix.startswith(separator):
+        prefix = prefix.removeprefix(separator)
+    while prefix.endswith(separator):
+        prefix = prefix.removesuffix(separator)
+    return prefix
 
 
 class PipelineError(Exception):
@@ -2363,6 +2379,7 @@ else:
 class BaseMeta(Protocol):
     global_key_prefix: str
     model_key_prefix: str
+    key_separator: str
     primary_key_pattern: str
     database: redis.Redis
     primary_key: PrimaryKey
@@ -2382,6 +2399,7 @@ class DefaultMeta:
 
     global_key_prefix: Optional[str] = None
     model_key_prefix: Optional[str] = None
+    key_separator: Optional[str] = None
     primary_key_pattern: Optional[str] = None
     database: Optional[redis.Redis] = None
     primary_key: Optional[PrimaryKey] = None
@@ -2591,11 +2609,26 @@ class ModelMeta(ModelMetaclass):
             new_class._meta.primary_key_creator_cls = getattr(
                 base_meta, "primary_key_creator_cls", UlidPrimaryKey
             )
-        # TODO: Configurable key separate, defaults to ":"
+        separator = getattr(new_class._meta, "key_separator", None)
+        if separator is None:
+            separator = getattr(base_meta, "key_separator", ":")
+        # RediSearch schemas contain space-delimited prefixes and index names.
+        if (
+            not isinstance(separator, str)
+            or not separator
+            or any(c.isspace() for c in separator)
+        ):
+            raise RedisModelError(
+                "Meta.key_separator must be a non-empty string without whitespace"
+            )
+        new_class._meta.key_separator = separator
         if not getattr(new_class._meta, "index_name", None):
-            new_class._meta.index_name = (
-                f"{new_class._meta.global_key_prefix}:"
-                f"{new_class._meta.model_key_prefix}:index"
+            new_class._meta.index_name = separator.join(
+                (
+                    new_class._meta.global_key_prefix,
+                    new_class._meta.model_key_prefix,
+                    "index",
+                )
             )
 
         # Model is indexed and not an abstract model class or embedded model, so we should let the
@@ -2834,10 +2867,13 @@ class RedisModel(BaseModel, abc.ABC, metaclass=ModelMeta):
             raise RedisModelError("You must define only one primary key for a model")
 
     @classmethod
-    def make_key(cls, part: str):
-        global_prefix = getattr(cls._meta, "global_key_prefix", "").strip(":")
-        model_prefix = getattr(cls._meta, "model_key_prefix", "").strip(":")
-        return f"{global_prefix}:{model_prefix}:{part}"
+    def make_key(cls, part: str) -> str:
+        """Join the model's namespace and an unmodified key suffix."""
+        separator = cls._meta.key_separator
+
+        global_prefix = _strip_key_separator(cls._meta.global_key_prefix, separator)
+        model_prefix = _strip_key_separator(cls._meta.model_key_prefix, separator)
+        return f"{global_prefix}{separator}{model_prefix}{separator}{part}"
 
     @classmethod
     def make_primary_key(cls, pk: Any):
@@ -3186,7 +3222,9 @@ class HashModel(RedisModel, abc.ABC):
                 if isinstance(key, str)
                 else remove_prefix(key.decode(cls.Meta.encoding), key_prefix)
             )
-            async for key in cls.db().scan_iter(f"{key_prefix}*", _type="HASH")
+            async for key in cls.db().scan_iter(
+                key_prefix_pattern(key_prefix), _type="HASH"
+            )
         )
 
     @classmethod
@@ -3528,7 +3566,9 @@ class JsonModel(RedisModel, abc.ABC):
                 if isinstance(key, str)
                 else remove_prefix(key.decode(cls.Meta.encoding), key_prefix)
             )
-            async for key in cls.db().scan_iter(f"{key_prefix}*", _type="ReJSON-RL")
+            async for key in cls.db().scan_iter(
+                key_prefix_pattern(key_prefix), _type="ReJSON-RL"
+            )
         )
 
     async def update(self, **field_values):

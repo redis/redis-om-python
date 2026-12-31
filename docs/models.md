@@ -320,12 +320,40 @@ class Customer(HashModel):
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | global_key_prefix       | A string prefix applied to every Redis key that the model manages. This could be something like your application's name.                                                                                                                                    | ""                                                              |
 | model_key_prefix        | A string prefix applied to the Redis key representing every model. For example, the Redis Hash key for a HashModel. This prefix is also added to the redisearch index created for every model with indexed fields.                                          | f"{new_class.__module__}.{new_class.__name__}"                                                              |
+| key_separator           | A non-empty string without whitespace that separates the global prefix, model prefix and primary key. The generated index name uses the same separator.                                                                                                     | ":"                                                                                                         |
 | primary_key_pattern     | A format string producing the base string for a Redis key representing this model. This string should accept a "pk" format argument. **Note:** This is a "new style" format string, which will be called with `.format()`.                                  | "{pk}"                                                           |
 | database                | A redis.asyncio.Redis or redis.Redis client instance that the model will use to communicate with Redis.                                                                                                                                                         | A new instance created with connections.get_redis_connection(). |
 | primary_key_creator_cls | A class that adheres to the PrimaryKeyCreator protocol, which Redis OM will use to create a primary key for a new model instance.                                                                                                                           | UlidPrimaryKey                                                  |
-| index_name              | The RediSearch index name to use for this model. Only used if the model is indexed (`index=True` on the model class).                                                                                                                    | "{global_key_prefix}:{model_key_prefix}:index"                  |
+| index_name              | The RediSearch index name for indexed models. An explicit name takes precedence over the name generated with key_separator.                                                                                                              | "{global_key_prefix}:{model_key_prefix}:index" by default       |
 | embedded                | Whether or not this model is "embedded." Embedded models are not included in migrations that create and destroy indexes. Instead, their indexed fields are included in the index for the parent model. **Note**: Only `JsonModel` can have embedded models. | False                                                           |
 | encoding                | The default encoding to use for strings. This encoding is given to redis-py at the connection level. In both cases, Redis OM will decode binary strings from Redis using your chosen encoding.                                                  | "utf-8"                                                         |
+
+### Custom key separators
+
+Set `Meta.key_separator` to match an existing key namespace. For example,
+this model uses slashes between the namespace components and keeps the colon
+inside the primary key.
+
+```python
+from redis_om import HashModel
+
+
+class Customer(HashModel, index=True):
+    name: str
+
+    class Meta:
+        global_key_prefix = "shop"
+        model_key_prefix = "customers"
+        key_separator = "/"
+
+
+assert Customer.make_primary_key("us:1") == "shop/customers/us:1"
+assert Customer.Meta.index_name == "shop/customers/index"
+```
+
+Subclasses inherit the separator unless they override it. Changing the
+separator changes where Redis OM looks for records. It does not rename
+existing keys or indexes.
 
 ## Abstract Models
 

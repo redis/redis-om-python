@@ -191,6 +191,7 @@ def to_redisvl_schema(model_cls: Type[RedisModel]) -> "IndexSchema":
         "index": {
             "name": index_name,
             "prefix": key_prefix,
+            "key_separator": model_cls.Meta.key_separator,
             "storage_type": storage_type,
         },
         "fields": fields,
