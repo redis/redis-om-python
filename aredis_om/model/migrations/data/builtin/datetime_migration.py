@@ -15,6 +15,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from aredis_om.search_reply import index_field_schema
+from aredis_om.util import key_prefix_pattern
 
 from ..base import BaseMigration, DataMigrationError
 
@@ -51,9 +52,7 @@ class DatetimeFieldDetector:
         for model in models:
             try:
                 # Get the current index schema from Redis
-                index_name = (
-                    f"{model._meta.global_key_prefix}:{model._meta.model_key_prefix}"
-                )
+                index_name = model._meta.index_name
 
                 try:
                     # Try to get index info
@@ -479,7 +478,7 @@ class MigrationState:
     ) -> None:
         """Process HashModel instances to convert datetime fields with enhanced error handling."""
         # Get all keys for this model
-        key_pattern = model_class.make_key("*")
+        key_pattern = key_prefix_pattern(model_class.make_key(""))
 
         # Collect all keys first for batch processing
         all_keys = []
@@ -592,7 +591,7 @@ class MigrationState:
     ) -> None:
         """Process JsonModel instances to convert datetime fields with enhanced error handling."""
         # Get all keys for this model
-        key_pattern = model_class.make_key("*")
+        key_pattern = key_prefix_pattern(model_class.make_key(""))
 
         # Collect all keys first for batch processing
         all_keys = []
@@ -807,7 +806,7 @@ class MigrationState:
         self, model_class, datetime_fields: List[str]
     ) -> None:
         """Rollback HashModel instances by converting timestamps back to ISO strings."""
-        key_pattern = model_class.make_key("*")
+        key_pattern = key_prefix_pattern(model_class.make_key(""))
 
         scan_iter = self.redis.scan_iter(match=key_pattern, _type="HASH")
         async for key in scan_iter:  # type: ignore[misc]
@@ -843,7 +842,7 @@ class MigrationState:
         self, model_class, datetime_fields: List[str]
     ) -> None:
         """Rollback JsonModel instances by converting timestamps back to ISO strings."""
-        key_pattern = model_class.make_key("*")
+        key_pattern = key_prefix_pattern(model_class.make_key(""))
 
         scan_iter = self.redis.scan_iter(match=key_pattern, _type="ReJSON-RL")
         async for key in scan_iter:  # type: ignore[misc]

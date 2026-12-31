@@ -1,6 +1,7 @@
 import datetime
 import decimal
 import inspect
+import re
 from typing import Any, Type, get_args
 
 
@@ -15,6 +16,11 @@ def is_async_mode() -> bool:
 ASYNC_MODE = is_async_mode()
 
 NUMERIC_TYPES = (float, int, decimal.Decimal, datetime.datetime, datetime.date)
+
+
+def key_prefix_pattern(prefix: str) -> str:
+    """Match a literal namespace in SCAN, even when its separator is a glob."""
+    return re.sub(r"([\\*?\[])", r"\\\1", prefix) + "*"
 
 
 def is_numeric_type(type_: Type[Any]) -> bool:
